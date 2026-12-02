@@ -11,9 +11,17 @@
 - Lịch sử giao dịch
 - Xử lý đồng thời: không âm tiền, không đóng học phí hai lần
 
+## Use Case
+
+![Use Case Diagram](docs/use-case.png)
+
+Actor: Người dùng (người nộp tiền), Hệ thống email. *Thanh toán học phí* «include» *Tra cứu học phí* và *Xác thực OTP*; *Quên mật khẩu* «extend» *Đăng nhập*; *Gửi lại OTP* «extend» *Xác thực OTP*.
+
 ## Kiến trúc
 
 ![Kiến trúc Microservices](docs/architecture.png)
+
+Nét liền: REST/HTTP hoặc SMTP. Nét đứt: truy cập database riêng của service. Frontend gọi API bằng JWT, các service gọi nhau qua endpoint `/internal/*` kèm header `X-Internal-Key`. Payment Service điều phối giao dịch (Saga có bù trừ).
 
 | Thành phần | Cổng | Vai trò | Database |
 |---|---|---|---|
@@ -24,15 +32,25 @@
 | notification-service | 8004 | Gửi email (OTP, xác nhận thanh toán) | - |
 | postgres | 5433 | PostgreSQL 16, 3 database riêng | - |
 
-Sơ đồ dữ liệu (ERD):
+## Sơ đồ dữ liệu (ERD)
 
 ![ERD](docs/erd.png)
+
+3 database: `account_db` · `tuition_db` · `payment_db`. Nét liền là quan hệ trong cùng database (khóa ngoại thật); nét đứt là liên kết logic giữa các database (không có khóa ngoại, kiểm tra qua API).
 
 Thiết kế REST API: [docs/api-design.md](docs/api-design.md). Kịch bản kiểm thử: [docs/testflow.md](docs/testflow.md).
 
 ## Đảm bảo nhất quán dữ liệu
 
 Tài khoản và học phí nằm ở hai database khác nhau nên không dùng chung một transaction được. Payment Service điều phối theo mô hình **Saga có bù trừ**:
+
+```mermaid
+flowchart LR
+    A["Khóa giao dịch<br/>kiểm tra OTP"] --> B["Auth<br/>trừ tiền"]
+    B --> C["Tuition<br/>chốt học phí PAID"]
+    C --> D["SUCCESS<br/>email xác nhận"]
+    C -. "Lỗi (409)" .-> E["Auth hoàn tiền (bù trừ)<br/>GD FAILED"]
+```
 
 1. Khóa dòng giao dịch (`SELECT ... FOR UPDATE`), kiểm tra OTP rồi đánh dấu đã dùng. Bấm xác nhận hai lần chỉ xử lý một lần.
 2. Trừ tiền bằng một câu lệnh nguyên tử: `UPDATE users SET balance = balance - :amt WHERE id = :id AND balance >= :amt`. Hai giao dịch song song của cùng tài khoản không thể làm số dư âm.
@@ -118,7 +136,7 @@ Các bước kiểm thử và kết quả mong đợi: [docs/testflow.md](docs/t
 
 | Yêu cầu | Nơi thực hiện |
 |---|---|
-| 1. Phân tích nghiệp vụ, Use Case, ERD | `docs/use-case-diagram.docx`, `docs/erd.png` |
+| 1. Phân tích nghiệp vụ, Use Case, ERD | `docs/use-case.png`, `docs/use-case-diagram.docx`, `docs/erd.png` |
 | 2. Kiến trúc Microservices | Mục Kiến trúc, `docs/architecture.png` |
 | 3. Thiết kế REST API | `docs/api-design.md` |
 | 4. Thiết kế và hiện thực CSDL | `database/init.sql` |
